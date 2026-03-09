@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Calculadora de Notas</title>
+
+<!-- PWA -->
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0077cc">
+
+<!-- Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<!-- html2pdf.js -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+
+<style>
+    body {
+        font-family: 'Segoe UI', Arial, sans-serif;
+        margin: 0;
+        padding: 0;
+        background-image: url('https://images.unsplash.com/photo-1580281657521-6a8c1a9f7f5b?auto=format&fit=crop&w=1600&q=80');
+        background-size: cover;
+        background-position: center;
+        background-attachment: fixed;
+    }
+
+    #overlay {
+        background: rgba(255, 255, 255, 0.85);
+        min-height: 100vh;
+        padding: 30px;
+    }
+
+    h2 {
+        text-align: center;
+        font-size: 32px;
+        margin-bottom: 10px;
+        color: #004d66;
+        text-shadow: 0 0 3px white;
+    }
+
+    h3 {
+        color: #004d66;
+    }
+
+    table {
+        border-collapse: collapse;
+        width: 100%;
+        margin-bottom: 25px;
+        background: white;
+        border-radius: 10px;
+        overflow: hidden;
+        box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+    }
+
+    td, th {
+        border: 1px solid #ddd;
+        padding: 10px;
+        text-align: center;
+    }
+
+    th {
+        background: #e6f7ff;
+        color: #004d66;
+        font-weight: bold;
+    }
+
+    input {
+        width: 70px;
+        padding: 5px;
+        border-radius: 6px;
+        border: 1px solid #aaa;
+    }
+
+    .rojo { color: #d60000; font-weight: bold; }
+    .amarillo { color: #c7a200; font-weight: bold; }
+    .verde { color: #008f00; font-weight: bold; }
+
+    #barraContainer {
+        width: 100%;
+        height: 25px;
+        background: #ddd;
+        border-radius: 8px;
+        margin-top: 10px;
+        overflow: hidden;
+        box-shadow: inset 0 0 5px rgba(0,0,0,0.2);
+    }
+    #barra {
+        height: 100%;
+        width: 0%;
+        background: green;
+        transition: width 0.5s ease, background 0.5s ease;
+    }
+
+    button {
+        padding: 10px 15px;
+        margin-right: 10px;
+        cursor: pointer;
+        border: none;
+        border-radius: 6px;
+        font-size: 15px;
+        color: white;
+        box-shadow: 0 3px 6px rgba(0,0,0,0.2);
+    }
+    #btnBorrar { background: #d60000; }
+    #btnPDF { background: #0077cc; }
+
+    select {
+        padding: 6px;
+        border-radius: 6px;
+        border: 1px solid #888;
+        margin-left: 10px;
+        margin-right: 15px;
+    }
+
+    canvas {
+        background: white;
+        padding: 20px;
+        border-radius: 12px;
+        box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+    }
+</style>
+</head>
+<body>
+
+<div id="overlay">
+
+<h2>Calculadora de Notas – Cuidados Auxiliares de Enfermería</h2>
+
+<label><b>PAF mínima para aprobar:</b></label>
+<select id="pafMin" onchange="guardarYCalcular()">
+    <option value="4">4 (normativa antigua)</option>
+    <option value="5">5 (normativa nueva)</option>
+</select>
+
+<button id="btnBorrar" onclick="borrarTodo()">Borrar todas las notas</button>
+<button id="btnPDF" onclick="exportarPDF()">Exportar a PDF</button>
+
+<div id="contenedor"></div>
+
+<h3>Nota Final Media: <span id="totalFinal">0</span></h3>
+
+<div id="barraContainer">
+    <div id="barra"></div>
+</div>
+
+<h3>Gráfico de tus medias</h3>
+<canvas id="grafico" width="400" height="400"></canvas>
+
+</div>
+
+<script>
+/* -------------------------
+   Créditos con nombres
+--------------------------*/
+const creditos = {
+    "c1":  { nombre: "Operacions administratives i documentació sanitària",
+             eac1:13.3333333, eac2:13.3333333, eac3:13.3333333, Eaf1:20, Paf:40 },
+
+    "c2":  { nombre: "L'ésser humà davant la malaltia",
+             eac1:13.3333333, eac2:13.3333333, eac3:13.3333333, Eaf1:20, Paf:40 },
+
+    "c3":  { nombre: "Benestar del pacient: necessitats d'higiene, repòs i moviment",
+             eac1:15, eac2:15, Eaf1:40, Paf:25, Jornada:5 },
+
+    "c4.1":{ nombre: "Cures bàsiques d'infermeria aplicades a les necessitats de l'ésser humà",
+             eac1:6.67, eac2:6.67, eac3:6.67, Eaf1:5, Paf:40, Jornada:35 },
+
+    "c4.2":{ nombre: "Cures bàsiques d'infermeria aplicades a les necessitats de l'ésser humà",
+             eac1:6.67, eac2:6.67, eac3:6.67, Eaf1:5, Paf:40, Jornada:35 },
+
+    "c5":  { nombre: "Primers auxilis",
+             eac1:15, eac2:15, Eaf1:13.3333333, Eaf2:13.3333333, Eaf3:13.3333333, Paf:30 },
+
+    "c6":  { nombre: "Higiene del medi hospitalari i neteja del material",
+             eac1:6.67, eac2:6.67, eac3:6.67, Eaf1:13.3333333, Eaf2:13.3333333, Eaf3:13.3333333, Paf:40 },
+
+    "c7":  { nombre: "Recolzament psicològic al pacient/client",
+             eac1:13.3333333, eac2:13.3333333, eac3:13.3333333, Eaf1:20, Paf:40 },
+
+    "c8":  { nombre: "Educació per a la salut",
+             eac1:13.3333333, eac2:13.3333333, Eaf1:30, Paf:40 },
+
+    "c9":  { nombre: "Tècniques d'ajuda odontològica/estomatològica",
+             eac1:10, eac2:10, Eaf1:5, Paf:40, Jornada:35 },
+
+    "c10": { nombre: "Relacions en l'equip de treball",
+             eac1:8, eac2:16, eac3:16, Eaf1:20, Paf:40 },
+
+    "c11": { nombre: "Formació i orientació laboral (LOGSE GM)",
+             eac1:13.3333333, eac2:13.3333333, eac3:13.3333333, Eaf1:20, Paf:40 },
+
+    "c13": { nombre: "Síntesi",
+             eac1:10, eac2:35, eac3:35, Eaf1:20 }
+};
+
+/* -------------------------
+   Crear tablas dinámicamente
+--------------------------*/
+const contenedor = document.getElementById("contenedor");
+
+for (let c in creditos) {
+    const tabla = document.createElement("table");
+
+    let html = `
+        <tr><th colspan="3">${c} – ${creditos[c].nombre}</th></tr>
+        <tr><th>Actividad</th><th>Peso (%)</th><th>Nota</th></tr>
+    `;
+
+    for (let act in creditos[c]) {
+        if (act === "nombre") continue;
+
+        const peso = creditos[c][act];
+        const id = `${c}_${act}`;
+        const saved = localStorage.getItem(id) || "";
+
+        html += `
+            <tr>
+                <td>${act}</td>
+                <td>${peso}</td>
+                <td>
+                    <input type="number" min="0" max="10" step="0.1"
+                    id="${id}" value="${saved}" oninput="guardarYCalcular()">
+                </td>
+            </tr>
+        `;
+    }
+
+    html += `
+        <tr>
+            <td colspan="2"><b>Media crédito</b></td>
+            <td><span id="${c}_media">0</span></td>
+        </tr>
+    `;
+
+    tabla.innerHTML = html;
+    contenedor.appendChild(tabla);
+}
+
+/* -------------------------
+   Cargar PAF mínima guardada
+--------------------------*/
+document.getElementById("pafMin").value = localStorage.getItem("pafMin") || "4";
+
+/* -------------------------
+   Colores
+--------------------------*/
+function colorNota(valor) {
+    if (valor < 5) return "rojo";
+    if (valor < 7) return "amarillo";
+    return "verde";
+}
+
+/* -------------------------
+   Gráfico
+--------------------------*/
+let chart;
+
+function actualizarGrafico(labels, datos) {
+    const ctx = document.getElementById("grafico").getContext("2d");
+
+    if (chart) chart.destroy();
+
+    chart = new Chart(ctx, {
+        type: "pie",
+        data: {
+            labels: labels,
+            datasets: [{
+                data: datos,
+                backgroundColor: [
+                    "#ff4d4d", "#ff9933", "#ffff66", "#99ff99",
+                    "#66b3ff", "#c266ff", "#ff66cc", "#ffcc66",
+                    "#66ffcc", "#ff6666", "#66ccff", "#cc99ff"
+                ]
+            }]
+        }
+    });
+}
+
+/* -------------------------
+   Cálculo de medias
+--------------------------*/
+function guardarYCalcular() {
+    let sumaMedias = 0;
+    let cantidadCreditos = 0;
+
+    let labels = [];
+    let datos = [];
+
+    const pafMin = parseFloat(document.getElementById("pafMin").value);
+    localStorage.setItem("pafMin", pafMin);
+
+    for (let c in creditos) {
+        let suma = 0;
+        let pafValor = null;
+
+        // Cargar normativa usada por este crédito
+        let normativaCredito = localStorage.getItem(`${c}_normativa`);
+        let pafGuardada = localStorage.getItem(`${c}_Paf`);
+
+        for (let act in creditos[c]) {
+            if (act === "nombre") continue;
+
+            const peso = creditos[c][act] / 100;
+            const id = `${c}_${act}`;
+            const valor = parseFloat(document.getElementById(id).value);
+
+            localStorage.setItem(id, valor || "");
+
+            if (act.toLowerCase() === "paf") {
+                pafValor = valor;
+            }
+
+            if (!isNaN(valor)) {
+                suma += valor * peso;
+            }
+        }
+
+        // Si NO había PAF guardada → normativa aún no asignada
+        if (!pafGuardada || pafGuardada === "") {
+            // Si ahora el usuario introduce una PAF → asignamos normativa actual
+            if (!isNaN(pafValor)) {
+                normativaCredito = pafMin;
+                localStorage.setItem(`${c}_normativa`, normativaCredito);
+            }
+        } else {
+            // Si ya tenía PAF guardada → respetamos normativa antigua
+            normativaCredito = parseFloat(normativaCredito);
+        }
+
+        // Suspenso automático según normativa del crédito
+        if (pafValor !== null && !isNaN(pafValor) && normativaCredito && pafValor < normativaCredito) {
+            suma = 1;
+        }
+
+        const mediaSpan = document.getElementById(`${c}_media`);
+        mediaSpan.innerText = suma.toFixed(2);
+        mediaSpan.className = colorNota(suma);
+
+        sumaMedias += suma;
+        cantidadCreditos++;
+
+        labels.push(c);
+        datos.push(suma.toFixed(2));
+    }
+
+    const mediaFinal = sumaMedias / cantidadCreditos;
+    const finalSpan = document.getElementById("totalFinal");
+
+    finalSpan.innerText = mediaFinal.toFixed(2);
+    finalSpan.className = colorNota(mediaFinal);
+
+    const barra = document.getElementById("barra");
+    barra.style.width = (mediaFinal * 10) + "%";
+
+    if (mediaFinal < 5) barra.style.background = "#d60000";
+    else if (mediaFinal < 7) barra.style.background = "#c7a200";
+    else barra.style.background = "#008f00";
+
+    actualizarGrafico(labels, datos);
+}
+
+guardarYCalcular();
+
+/* -------------------------
+   Borrar todo
+--------------------------*/
+function borrarTodo() {
+    if (!confirm("¿Seguro que quieres borrar todas las notas?")) return;
+
+    localStorage.clear();
+    location.reload();
+}
+
+/* -------------------------
+   Exportar a PDF
+--------------------------*/
+function exportarPDF() {
+    const element = document.body;
+
+    html2pdf().set({
+        margin: 10,
+        filename: "mis_notas.pdf",
+        html2canvas: { scale: 2 },
+        jsPDF: { unit: "mm", format: "a4", orientation: "portrait" }
+    }).from(element).save();
+}
+</script>
+
+<!-- PWA Service Worker Registration -->
+<script>
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("service-worker.js")
+    .then(() => console.log("Service Worker registrado"))
+    .catch(err => console.log("Error al registrar SW:", err));
+}
+</script>
+
+</body>
+</html>
